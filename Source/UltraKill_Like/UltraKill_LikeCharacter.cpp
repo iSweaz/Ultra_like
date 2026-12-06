@@ -14,15 +14,24 @@
 #include "DrawDebugHelpers.h"
 
 DEFINE_LOG_CATEGORY(LogTemplateCharacter);
-
 //////////////////////////////////////////////////////////////////////////
 // AUltraKill_LikeCharacter
 
 AUltraKill_LikeCharacter::AUltraKill_LikeCharacter()
+	:
+	_dash_ForwardForce(1500.0f),
+	_dash_UpForce(0.3f),
+	bCanDash(true),
+	_slide_ForwardForce(2000.0f),
+	_slide_UpForce(0.3f),
+	_slideCooldown(3.0f),
+	_slideDuration(0.8f),
+	DefaultCapsuleHeight(96.0f),
+	SlideHeightCapsule(20.0f),
+	bIsSliding(false),
+	bWantWallJump(false),
+	bCanSlide(true)	
 {
-
-	// Character doesnt have a rifle at start
-	bHasRifle = false;
 	
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
@@ -46,6 +55,15 @@ AUltraKill_LikeCharacter::AUltraKill_LikeCharacter()
 	//Mesh1P->SetRelativeRotation(FRotator(0.9f, -19.19f, 5.2f));
 	Mesh1P->SetRelativeLocation(FVector(-30.f, 0.f, -150.f));
 
+
+	ChildActorWeapon = CreateDefaultSubobject<UChildActorComponent>(TEXT("Weapon"));
+	ChildActorWeapon->SetupAttachment(FirstPersonCameraComponent);
+}
+
+
+bool AUltraKill_LikeCharacter::GetHasRifle()
+{
+	return false;
 }
 
 void AUltraKill_LikeCharacter::BeginPlay()
@@ -59,8 +77,8 @@ void AUltraKill_LikeCharacter::BeginPlay()
 	FOnTimelineEvent FinishedEvent;
 	FinishedEvent.BindUFunction(this,FName("CrounchFinished"));
 
-	CrounchingTimeline.AddInterpFloat(SlidingCurve, ProgressUpdate);
-	CrounchingTimeline.SetTimelineFinishedFunc(FinishedEvent);
+	_crounchingTimeline.AddInterpFloat(SlidingCurve, ProgressUpdate);
+	_crounchingTimeline.SetTimelineFinishedFunc(FinishedEvent);
 	
 	
 	// Add Input Mapping Context
@@ -74,13 +92,15 @@ void AUltraKill_LikeCharacter::BeginPlay()
 		}
 	}
 
+	Weapon = static_cast<AWeapons*>(ChildActorWeapon->GetChildActor());	
+
 }
 
 
 void AUltraKill_LikeCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	CrounchingTimeline.TickTimeline(DeltaTime);
+	_crounchingTimeline.TickTimeline(DeltaTime);
 }
 
 
@@ -93,7 +113,7 @@ void AUltraKill_LikeCharacter::SetupPlayerInputComponent(UInputComponent* Player
 	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
 		// Jumping
-		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Started, this,&AUltraKill_LikeCharacter::SartJump);
 		EnhancedInputComponent->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 		
 		// Moving
@@ -107,7 +127,14 @@ void AUltraKill_LikeCharacter::SetupPlayerInputComponent(UInputComponent* Player
 
 		//Sliding
 		EnhancedInputComponent->BindAction(SlideAction,ETriggerEvent::Started, this, &AUltraKill_LikeCharacter::Slide);
+
+		// if (bIsSliding)
+		// EnhancedInputComponent->BindAction(SlideAction,ETriggerEvent::Canceled, this, &AUltraKill_LikeCharacter::SlideEnd);
 		//EnhancedInputComponent->BindAction(SlideAction,ETriggerEvent::Completed, this, &AUltraKill_LikeCharacter::CrounchFinished);
+
+		//Fire
+		EnhancedInputComponent->BindAction(_FireAction,ETriggerEvent::Started, this, &AUltraKill_LikeCharacter::Fire);
+		
 	}
 	else
 	{
@@ -143,20 +170,40 @@ void AUltraKill_LikeCharacter::Look(const FInputActionValue& Value)
 
 }
 
-void AUltraKill_LikeCharacter::SetHasRifle(bool bNewHasRifle)
+void AUltraKill_LikeCharacter::Fire(const FInputActionValue& Value)
 {
-	bHasRifle = bNewHasRifle;
+	if (Weapon)
+	{
+		if (ChildActorWeapon->GetChildActorClass()==Weapon->GetClass())
+		{
+			
+			// Get the camera transform.
+			FVector CameraLocation;
+			FRotator CameraRotation;
+			GetActorEyesViewPoint(CameraLocation, CameraRotation);
+
+			// Set MuzzleOffset to spawn projectiles slightly in front of the camera.
+			MuzzleOffset.Set(100.0f, 0.0f, 0.0f);
+
+			// Transform MuzzleOffset from camera space to world space.
+			FVector MuzzleLocation = CameraLocation + FTransform(CameraRotation).TransformVector(MuzzleOffset);
+
+			// Skew the aim to be slightly upwards.
+			FRotator MuzzleRotation = CameraRotation;
+			MuzzleRotation.Pitch += 10.0f;
+			
+			Weapon->Shoot(MuzzleRotation,MuzzleLocation);
+			
+		}
+	}
+	else UE_LOG(LogTemp,Log,TEXT("weapon is null"));
 }
 
-bool AUltraKill_LikeCharacter::GetHasRifle()
-{
-	return bHasRifle;
-}
+
 
 void AUltraKill_LikeCharacter::Landed(const FHitResult& Hit)
 {
-	bCanSlide=true;
-	
+
 }
 
 
@@ -170,7 +217,7 @@ void AUltraKill_LikeCharacter::Dash(const FInputActionValue& Value)
 		bCanDash = false; // empêcher le joueur de spam la touche
 	
 	const FVector ForwardDir = FirstPersonCameraComponent->GetForwardVector(); //récupération de la direction 
-	const FVector AddForce = ForwardDir * Dash_ForwardSpeed  + FVector(0,0,1) * Dash_UpSpeed ; //Déclaration de la force de propulsion
+	const FVector AddForce = ForwardDir * _dash_ForwardForce  + FVector(0,0,1) * _dash_UpForce ; //Déclaration de la force de propulsion
 	GetCharacterMovement()->GroundFriction = 0; //désactivation de frotement
 	GetCharacterMovement()->BrakingDecelerationWalking = 1450; //réduction de la décélaration à cause du sol 
 	CheckAngleY(); // vérification de l'angle  de propulsion en y pour pas envoyé le joueur dans l'espace 
@@ -226,41 +273,40 @@ void AUltraKill_LikeCharacter::CrounchFinished()
 
 void AUltraKill_LikeCharacter::Slide(const FInputActionValue& Value)
 {
-	if(!GetMovementComponent()->IsFalling())
+	if(!GetMovementComponent()->IsFalling() && bCanSlide)
 	{
-		
-		CrounchingTimeline.Play();
+		bCanSlide =false;
+		_crounchingTimeline.Play();
 		const FVector ForwardDir = FirstPersonCameraComponent->GetForwardVector(); //récupération de la direction 
-		const FVector AddForce = ForwardDir * Slide_ForwardSpeed  + FVector(0,0,1) * Slide_UpSpeed ; //Déclaration de la force de propulsion
+		const FVector AddForce = ForwardDir * _slide_ForwardForce  + FVector(0,0,1) * _slide_UpForce ; //Déclaration de la force de propulsion
 		GetCharacterMovement()->GroundFriction = 0; //désactivation de frotement
 		GetCharacterMovement()->BrakingDecelerationWalking = 1450; //réduction de la décélaration à cause du sol 
 		bIsSliding = true ;
 		LaunchCharacter(AddForce,true,false);
-		GetWorldTimerManager().SetTimer(SlideResetTimerHandle, this, &AUltraKill_LikeCharacter::SlideTimer,SlideCooldown,false);
+		GetWorldTimerManager().SetTimer(SlideTimerHandle, this, &AUltraKill_LikeCharacter::SlideEnd,_slideDuration,false);
 		GetWorldTimerManager().SetTimer(DecelTimerHandle, this, &AUltraKill_LikeCharacter::DecelReset,1.0f,false); //activation du cooldown pour les frottement
 	}
 }
 	
 void AUltraKill_LikeCharacter::SlideEnd()
 {
-	GEngine->AddOnScreenDebugMessage(-1,5.0f,FColor::Yellow,FString::Printf(TEXT("Bool Status: %d"), bCanSlide));
+	GEngine->AddOnScreenDebugMessage(-1,5.0f,FColor::Yellow,FString::Printf(TEXT("Bool Status: %x"), bCanSlide));
 	GEngine->AddOnScreenDebugMessage(-1,5.0f,FColor::Red, bCanSlide ? "true" : "false");
-		
-	bIsSliding = false ;
-	CrounchingTimeline.Reverse();
-	CanJumping=true;
-	SlideReset();
 	
+	bIsSliding = false ;
+	_crounchingTimeline.Reverse();
+	SlideReset();
 }
 
-void AUltraKill_LikeCharacter::SlideTimer()
-{
-	bCanSlide =false;
-	CanJumping=false;
-	SlideEnd();
-}
+
 
 void AUltraKill_LikeCharacter::SlideReset()
+{
+	GetWorldTimerManager().SetTimer(SlideResetTimerHandle, this, &AUltraKill_LikeCharacter::ResetSlideCooldown,_slideCooldown,false);
+	GetWorldTimerManager().ClearTimer(SlideTimerHandle);
+}
+
+void AUltraKill_LikeCharacter::ResetSlideCooldown()
 {
 	bCanSlide =true;
 	GetWorldTimerManager().ClearTimer(SlideResetTimerHandle);
@@ -269,9 +315,23 @@ void AUltraKill_LikeCharacter::SlideReset()
 
 
 
+void AUltraKill_LikeCharacter::SartJump()
+{
+	if (JumpCurrentCount != JumpMaxCount)
+	{
+		ACharacter::Jump();
+		return;
+	}
+	if (!bWantWallJump)
+	{
+		bWantWallJump=true;
+		GetWorldTimerManager().SetTimer(_actionWindow, this, &AUltraKill_LikeCharacter::WallJumpWindow,0.6f,false); 
+	}
+}
+
+void AUltraKill_LikeCharacter::WallJumpWindow()
+{
+	bWantWallJump=false;
+}
 
 
-
-/*
- *	comprendre pourquoi le sneak ne marche pas avant d'avoir land une première fois /// solution temporaire trouvé
- */

@@ -8,7 +8,9 @@
 #include "GameFramework/Actor.h"
 #include "Wall_Jump.generated.h"
 
-class AUltraKill_LikeCharacter;
+
+DECLARE_LOG_CATEGORY_EXTERN(MyLog, Log, All);
+
 
 UCLASS()
 class ULTRAKILL_LIKE_API AWall_Jump : public AActor
@@ -25,26 +27,32 @@ protected:
 	// Called when the game starts or when spawned
 	virtual void BeginPlay() override;
 
-	UPROPERTY(EditDefaultsOnly,Category="Mur")
+	UPROPERTY(EditDefaultsOnly,Category="Wall Parameter")
 	UBoxComponent* MeshComponent ;
-	UPROPERTY(EditAnywhere,Category="Mur")
-	float RepulseForce;
-	float CheckRotation();
-	void Repulse();
-	UFUNCTION()
-	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
-	void GravityReset();
+	UPROPERTY(EditAnywhere,Category="Wall Parameter")
+	float _repulseForce;
 	UPROPERTY()
 	AUltraKill_LikeCharacter* Player;
-	UPROPERTY(EditAnywhere,Category="Mur")
-	float RepulseUp=10.0f;
+	UPROPERTY(EditAnywhere,Category="Wall Parameter")
+	float _repulseUp;
+	UPROPERTY(EditAnywhere,Category="Wall Parameter")
+	bool bforceRotate=false;
 
+	FTimerHandle WallJumpHandle;
 	FHitResult OutHit;
 	FVector start ;
 	FVector end ;
-	FCollisionQueryParams TraceParams ;
+	FCollisionQueryParams TraceParams;
+	FRotator actualRotator;
+	FRotator newRotator;
+	UCameraComponent* CameraPlayer; 
 	
 
+	void Repulse(FVector directionVector);
+	UFUNCTION()
+	void OnHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+	FVector NormalImpulse, const FHitResult& Hit);
+	void ResetValues();
 	
 public:	
 	// Called every frame

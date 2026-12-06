@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
 #include "Components/TimelineComponent.h"
+#include "Weapons.h"
 #include "UltraKill_LikeCharacter.generated.h"
 
 class UInputComponent;
@@ -23,7 +25,8 @@ UCLASS(config=Game)
 class AUltraKill_LikeCharacter : public ACharacter
 {
 	GENERATED_BODY()
-
+	AUltraKill_LikeCharacter();
+	virtual void Tick(float DeltaSeconds) override;
 	/** Pawn mesh: 1st person view (arms; seen only by self) */
 	UPROPERTY(VisibleDefaultsOnly, Category=Mesh)
 	USkeletalMeshComponent* Mesh1P;
@@ -39,35 +42,30 @@ class AUltraKill_LikeCharacter : public ACharacter
 	/** Jump Input Action */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(AllowPrivateAccess = "true"))
 	UInputAction* JumpAction;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(AllowPrivateAccess = "true"))
-	bool CanJumping=true;
+	
 
 	/** Move Input Action */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(AllowPrivateAccess = "true"))
 	UInputAction* MoveAction;
 
+	UPROPERTY()
+	AWeapons* Weapon;
 
 public:
-	AUltraKill_LikeCharacter();
+	
+	/** Returns Mesh1P subobject **/
+	USkeletalMeshComponent* GetMesh1P() const { return Mesh1P; }
+	/** Returns FirstPersonCameraComponent subobject **/
+	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 
-	virtual void Tick(float DeltaSeconds) override;
-
-protected:
-	virtual void BeginPlay();
-
-public:
-		
+	
 	/** Look Input Action */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Input, meta = (AllowPrivateAccess = "true"))
-	class UInputAction* LookAction;
+	UInputAction* LookAction;
 
 	/** Bool for AnimBP to switch to another animation set */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Weapon)
-	bool bHasRifle;
-
-	/** Setter to set the bool */
-	UFUNCTION(BlueprintCallable, Category = Weapon)
-	void SetHasRifle(bool bNewHasRifle);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Weapon)
+	UChildActorComponent* ChildActorWeapon;
 
 	/** Getter for the bool */
 	UFUNCTION(BlueprintCallable, Category = Weapon)
@@ -83,17 +81,25 @@ public:
 
 	UPROPERTY(BlueprintReadWrite,EditAnywhere,Category=Slide)
 	UCurveFloat* SlidingCurve = nullptr;
-	
+	bool bWantWallJump;
+
+	/** Fire Input Action */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Input, meta=(AllowPrivateAccess = "true"))
+	UInputAction* _FireAction;
 
 protected:
-
+	virtual void BeginPlay();
 	
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Gameplay)
+	FVector MuzzleOffset;
+ 
 #pragma region Dash
 	UPROPERTY(EditAnywhere,Category=Dash)
-	float Dash_ForwardSpeed=1500.0f;
+	float _dash_ForwardForce;
 	UPROPERTY(VisibleAnywhere,Category=Dash)
-	float Dash_UpSpeed=0.3f;
-	bool bCanDash=true;
+	float _dash_UpForce;
+	bool bCanDash;
 	FTimerHandle DashTimerHandle;
 	FTimerHandle DecelTimerHandle;
 
@@ -106,36 +112,43 @@ protected:
 
 #pragma region slide
 	UPROPERTY(EditAnywhere,Category=Slide)
-	float Slide_ForwardSpeed=2000.0f;
+	float _slide_ForwardForce;
 	UPROPERTY(VisibleAnywhere,Category=Slide)
-	float Slide_UpSpeed=0.3f;
+	float _slide_UpForce;
 	UPROPERTY(EditAnywhere,Category=Slide)
-	float SlideCooldown=0.0f;
-	FTimeline CrounchingTimeline;
+	float _slideCooldown;
+	UPROPERTY(EditAnywhere,Category=Slide)
+	float _slideDuration;
+	float DefaultCapsuleHeight;
+	UPROPERTY(EditAnywhere, Category=Slide)
+	float SlideHeightCapsule;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Slide)
+	bool bIsSliding;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Slide)
+	bool bCanSlide;
+	FTimerHandle SlideTimerHandle;
+	FTimerHandle SlideResetTimerHandle;
+	FTimeline _crounchingTimeline;
+	
 	UFUNCTION()
 	void CrounchUpdate(float Alpha);
 	
 	UFUNCTION()
 	void CrounchFinished();
-	
-	float DefaultCapsuleHeight=96.0f;
-	UPROPERTY(EditAnywhere, Category=Slide)
-	float SlideHeightCapsule=20.0f;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Slide)
-	bool bIsSliding;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Slide)
-	bool bCanSlide =true;
-	
-	FTimerHandle SlideTimerHandle;
-	FTimerHandle SlideResetTimerHandle;
 	void SlideTimer();
 	void SlideReset();
 	
 	/** Called for dashing input */
 	void Slide(const FInputActionValue& Value);
 	void SlideEnd();
+	void ResetSlideCooldown();
 #pragma endregion slide
+
 	
+	FTimerHandle _actionWindow;
+
+	void WallJumpWindow();
+	void SartJump();
 	
 	void Landed(const FHitResult& Hit) override;
 	
@@ -145,16 +158,13 @@ protected:
 	/** Called for looking input */
 	void Look(const FInputActionValue& Value);
 
-protected:
+	void Fire(const FInputActionValue& Value);
+	
 	// APawn interface
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
 	// End of APawn interface
 
-public:
-	/** Returns Mesh1P subobject **/
-	USkeletalMeshComponent* GetMesh1P() const { return Mesh1P; }
-	/** Returns FirstPersonCameraComponent subobject **/
-	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 
+	
 };
 
