@@ -120,8 +120,11 @@ protected:
 	UPROPERTY(EditAnywhere,Category=Slide)
 	float _slideDuration;
 	float DefaultCapsuleHeight;
+	float DefaultCapsuleRadius;
 	UPROPERTY(EditAnywhere, Category=Slide)
 	float SlideHeightCapsule;
+	UPROPERTY(EditAnywhere, Category=Slide)
+	float SlideRadiusCapsule;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=Slide)
 	bool bIsSliding;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Slide)
@@ -164,7 +167,5 @@ protected:
 	virtual void SetupPlayerInputComponent(UInputComponent* InputComponent) override;
 	// End of APawn interface
 
-
-	
 };
 

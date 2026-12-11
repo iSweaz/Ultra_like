@@ -27,7 +27,9 @@ AUltraKill_LikeCharacter::AUltraKill_LikeCharacter()
 	_slideCooldown(3.0f),
 	_slideDuration(0.8f),
 	DefaultCapsuleHeight(96.0f),
+	DefaultCapsuleRadius(55.0f),
 	SlideHeightCapsule(20.0f),
+	SlideRadiusCapsule(10.0f),
 	bIsSliding(false),
 	bWantWallJump(false),
 	bCanSlide(true)	
@@ -100,7 +102,17 @@ void AUltraKill_LikeCharacter::BeginPlay()
 void AUltraKill_LikeCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+
 	_crounchingTimeline.TickTimeline(DeltaTime);
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	DrawDebugCapsule(
+		GetWorld(),
+		Capsule->GetComponentLocation(),
+		Capsule->GetScaledCapsuleHalfHeight(),
+		Capsule->GetScaledCapsuleRadius(),
+		Capsule->GetComponentQuat(),
+		bIsSliding ? FColor::Red : FColor::Green,
+		false, -1.f, 0, 2.f);
 }
 
 
@@ -262,8 +274,12 @@ float AUltraKill_LikeCharacter::CheckAngleY()
 #pragma region Slide
 void AUltraKill_LikeCharacter::CrounchUpdate(float Alpha)
 {
-	float NewHeigt = FMath::Lerp(DefaultCapsuleHeight,SlideHeightCapsule,Alpha); // défini la transition de debout à accroupie
-	GetCapsuleComponent()->SetCapsuleHalfHeight(NewHeigt); // passe la position à accroupie
+	float NewHeight = FMath::Lerp(DefaultCapsuleHeight,SlideHeightCapsule,Alpha); // défini la transition de debout à accroupie
+	float NewRadius = FMath::Lerp(DefaultCapsuleRadius,SlideRadiusCapsule,Alpha); // défini la transition de debout à accroupie
+	GetCapsuleComponent()->SetCapsuleRadius(NewRadius); // passe la position à accroupie
+	GetCapsuleComponent()->SetCapsuleHalfHeight(NewHeight); // passe la position à accroupie
+	GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Emerald, FString::Printf(TEXT("%f"), GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()));
+	GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Red, FString::Printf(TEXT("%f"), GetCapsuleComponent()->GetUnscaledCapsuleRadius()));
 }
 
 void AUltraKill_LikeCharacter::CrounchFinished()
@@ -282,7 +298,7 @@ void AUltraKill_LikeCharacter::Slide(const FInputActionValue& Value)
 		GetCharacterMovement()->GroundFriction = 0; //désactivation de frotement
 		GetCharacterMovement()->BrakingDecelerationWalking = 1450; //réduction de la décélaration à cause du sol 
 		bIsSliding = true ;
-		LaunchCharacter(AddForce,true,false);
+		LaunchCharacter(AddForce,true,false);		
 		GetWorldTimerManager().SetTimer(SlideTimerHandle, this, &AUltraKill_LikeCharacter::SlideEnd,_slideDuration,false);
 		GetWorldTimerManager().SetTimer(DecelTimerHandle, this, &AUltraKill_LikeCharacter::DecelReset,1.0f,false); //activation du cooldown pour les frottement
 	}
